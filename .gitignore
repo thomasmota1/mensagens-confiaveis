@@ -1,0 +1,46 @@
+# Ambientes virtuais e caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Cobertura de testes
+.coverage
+.coverage.*
+htmlcov/
+
+# Dados de execução e arquivos auxiliares do SQLite
+dados/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Configurações pessoais e credenciais
+.env
+.env.*
+!.env.example
+
+# Arquivos temporários e evidências locais
+tmp/
+temp/
+*.tmp
+*.log
+evidencias_execucao/
+
+# Arquivos gerados pelo sistema operacional
+.DS_Store
+Thumbs.db
+Desktop.ini
