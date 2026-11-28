@@ -9,9 +9,8 @@
 Trabalho de Sistemas Distribuídos: um sistema de mensagens com entrega confiável,
 usando uma central de avisos de disciplinas como exemplo.
 
-> **Em desenvolvimento.** As tecnologias indicadas compõem a arquitetura
-> planejada. Esta versão apresenta a proposta do sistema; a aplicação e os
-> testes automatizados ainda não foram implementados.
+> **Em desenvolvimento.** O RabbitMQ tem configuração para execução local.
+> A publicação, as assinaturas e o processamento de avisos ainda serão implementados.
 
 ## Objetivo e exemplo de uso
 
@@ -77,25 +76,130 @@ serviços, dos processos e dos reenvios. A garantia não cobre perda dos
 armazenamentos nem execução única de efeitos externos, como envio de email.
 Esses mecanismos ainda serão implementados.
 
-## Tecnologias previstas
+## Tecnologias e responsabilidades
 
-| Tecnologia | Versão ou ambiente previsto | Responsabilidade |
+| Tecnologia | Versão ou ambiente | Responsabilidade |
 | --- | --- | --- |
 | Python | Versão mínima pretendida: 3.10; compatibilidade a verificar | Programas produtores e consumidores |
 | Pika | `1.3.2` | Comunicação Python com o RabbitMQ |
 | RabbitMQ | Imagem `rabbitmq:4.4.1-management` | Encaminhamento e armazenamento das entregas |
 | Docker Compose | Docker Desktop no Windows, com WSL 2 e containers Linux | Definir e iniciar o serviço RabbitMQ e seu volume |
-| SQLite | Acesso pelo módulo `sqlite3` da biblioteca padrão do Python | Persistir publicações pendentes e avisos processados |
+| SQLite (planejado) | Acesso pelo módulo `sqlite3` da biblioteca padrão do Python | Persistir publicações pendentes e avisos processados |
 
-As versões efetivamente verificadas serão informadas após a implementação e
-os testes dos respectivos componentes.
+As verificações realizadas e seus limites são descritos nas seções abaixo.
 
-## Execução e testes
+## RabbitMQ no Windows/PowerShell
 
-A aplicação ainda não está disponível para execução nesta versão. As instruções
-de instalação no Windows/PowerShell, os comandos para iniciar e encerrar os
-componentes e os exemplos de publicação, consumo e testes serão acrescentados
-conforme essas funcionalidades estiverem implementadas e verificadas.
+Instale o [Docker Desktop com WSL 2](https://docs.docker.com/desktop/setup/install/windows-install/)
+e use o mecanismo de containers Linux. Execute os comandos na pasta do projeto.
+
+### Conferir o ambiente e as portas
+
+Antes de iniciar um broker, abra o Docker Desktop e confira:
+
+```powershell
+docker --version
+docker compose version
+docker info
+docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+docker volume ls
+Get-NetTCPConnection -State Listen -LocalPort 5672,15672 -ErrorAction SilentlyContinue
+```
+
+Se a consulta de portas exigir permissões, use `netstat -ano -p TCP` e procure
+as portas 5672 e 15672 em estado de escuta. Se houver outro serviço nessas
+portas, identifique-o antes de continuar; não pare ou remova recursos de outros
+projetos. Há uma opção de portas alternativas abaixo.
+
+Se `docker info` falhar, aguarde a inicialização do Docker Desktop e confira
+o mecanismo Linux/WSL 2 antes de executar `docker compose up`.
+
+### Iniciar e verificar
+
+```powershell
+docker compose config --quiet
+docker compose up -d --wait --wait-timeout 120
+docker compose ps
+docker compose logs --tail 100 rabbitmq
+```
+
+O resultado esperado é o serviço `rabbitmq` em estado `healthy`. O healthcheck
+executa `rabbitmq-diagnostics -q check_running` dentro do container para conferir
+se a aplicação RabbitMQ está em execução. Validar a configuração com `config`
+não inicia o broker nem comprova que ele está saudável.
+
+| Acesso | Endereço padrão |
+| --- | --- |
+| AMQP, usado pelos clientes | `127.0.0.1:5672` |
+| Painel de gerenciamento | [http://127.0.0.1:15672](http://127.0.0.1:15672) |
+
+Para acessar o painel, use o usuário e a senha definidos em
+`RABBITMQ_DEFAULT_USER` e `RABBITMQ_DEFAULT_PASS`, na seção `environment` do
+`compose.yaml`. As duas portas são publicadas somente em `127.0.0.1`.
+
+O nome do projeto Compose é `mensagens-confiaveis`. O volume
+`mensagens-confiaveis_rabbitmq_dados` guarda `/var/lib/rabbitmq` e é reutilizado
+nas próximas execuções. Mantenha o nome do projeto e o hostname para retomar
+o mesmo armazenamento. As credenciais iniciais são criadas quando o volume
+ainda está vazio.
+
+Ao trocar as credenciais com um volume já existente, atualize também o cadastro
+no RabbitMQ pelo painel ou pelo `rabbitmqctl`, mantendo as permissões no virtual
+host `/`.
+
+### Usar portas alternativas
+
+Se as portas padrão estiverem ocupadas, escolha duas portas livres, confira-as
+antes de iniciar e defina nesta janela do PowerShell:
+
+```powershell
+$env:RABBITMQ_PORT = "5673"
+$env:RABBITMQ_MANAGEMENT_PORT = "15673"
+docker compose config --quiet
+docker compose up -d --wait --wait-timeout 120
+```
+
+Nesse exemplo, o painel estará em `http://127.0.0.1:15673`. Dentro do container,
+o RabbitMQ continua usando 5672 e 15672. As variáveis valem para a janela atual;
+use a mesma porta AMQP nas janelas que executarão os clientes.
+
+### Encerrar e preservar os dados
+
+Para parar o serviço mantendo container e volume:
+
+```powershell
+docker compose stop rabbitmq
+```
+
+Para retomar, use novamente `docker compose up -d --wait --wait-timeout 120`.
+Para remover os containers e a rede do projeto, preservando o volume:
+
+```powershell
+docker compose down
+```
+
+Para remover também o volume e apagar intencionalmente os dados do broker deste
+projeto, use o comando abaixo. Esse não é o encerramento normal; os dados
+armazenados nesse volume serão perdidos.
+
+```powershell
+docker compose down --volumes
+```
+
+### Verificações realizadas
+
+O RabbitMQ alcançou o estado `healthy` com a imagem `rabbitmq:4.4.1-management`,
+e o acesso ao painel foi verificado. O container também foi removido com
+`docker compose down` e recriado em estado `healthy`, reutilizando o volume
+existente. A persistência de mensagens será verificada quando o fluxo de
+publicação e consumo estiver implementado.
+
+## Limites atuais
+
+O fluxo de avisos ainda não está disponível. O projeto ainda não declara
+exchange, filas ou bindings da aplicação, nem publica ou consome mensagens.
+Persistência, confirmações e recuperação desse fluxo serão verificadas quando
+os respectivos componentes estiverem implementados.
 
 ## Referências
 
@@ -105,3 +209,6 @@ conforme essas funcionalidades estiverem implementadas e verificadas.
 - [RabbitMQ: confiabilidade e recuperação de falhas](https://www.rabbitmq.com/docs/reliability)
 - [Repositório oficial do Pika](https://github.com/pika/pika)
 - [Código do Pika na versão 1.3.2](https://github.com/pika/pika/tree/1.3.2)
+- [Docker Compose: iniciar serviços e aguardar saúde](https://docs.docker.com/reference/cli/docker/compose/up/)
+- [Docker Compose: encerrar serviços e remover volumes](https://docs.docker.com/reference/cli/docker/compose/down/)
+- [RabbitMQ: administração de usuários e permissões](https://www.rabbitmq.com/docs/man/rabbitmqctl.8)
