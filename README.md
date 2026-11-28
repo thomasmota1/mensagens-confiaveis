@@ -145,7 +145,8 @@ ainda está vazio.
 
 Ao trocar as credenciais com um volume já existente, atualize também o cadastro
 no RabbitMQ pelo painel ou pelo `rabbitmqctl`, mantendo as permissões no virtual
-host `/`.
+host `/`. Mantenha os padrões do cliente Python alinhados aos do Compose, ou
+configure `RABBITMQ_USER` e `RABBITMQ_PASSWORD` na janela que executará o cliente.
 
 ### Usar portas alternativas
 
@@ -193,6 +194,107 @@ e o acesso ao painel foi verificado. O container também foi removido com
 `docker compose down` e recriado em estado `healthy`, reutilizando o volume
 existente. A persistência de mensagens será verificada quando o fluxo de
 publicação e consumo estiver implementado.
+
+## Conexão Python
+
+Python executará os clientes no Windows. A biblioteca Pika fará a comunicação
+AMQP com o RabbitMQ, executado pelo Docker. O Compose define o serviço, suas
+portas, seu volume e sua verificação de saúde.
+
+### Criar o ambiente e instalar
+
+Instale Python; a versão mínima pretendida é 3.10. Na pasta do projeto:
+
+```powershell
+py --version
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+```
+
+Se `py` não estiver disponível, use `python -m venv .venv` para criar o ambiente.
+Depois, mantenha o executável explícito da `.venv` nos comandos. Não é necessário
+ativar scripts do PowerShell. `requirements.txt` fixa `pika==1.3.2`.
+
+### Abrir e fechar uma conexão real
+
+Com o RabbitMQ em estado `healthy`, execute:
+
+```powershell
+.\.venv\Scripts\python.exe verificar_conexao.py
+$LASTEXITCODE
+```
+
+Resultado esperado:
+
+```text
+Conexão AMQP aberta.
+Conexão AMQP encerrada.
+0
+```
+
+Essa verificação abre e fecha uma conexão AMQP. Não cria canais, exchange,
+filas ou bindings, nem publica mensagens.
+
+`conexao.py` oferece `criar_parametros()` para ler a configuração e
+`abrir_conexao()` para usar a conexão em um bloco `with`. Ao sair desse bloco,
+o `finally` fecha a conexão caso ela ainda esteja aberta, inclusive se houver
+uma exceção no código que a utiliza.
+
+### Configurar o cliente
+
+| Variável de ambiente | Padrão | Uso |
+| --- | --- | --- |
+| `RABBITMQ_HOST` | `127.0.0.1` | Endereço do broker |
+| `RABBITMQ_PORT` | `5672` | Porta AMQP publicada no Windows |
+| `RABBITMQ_USER` | Padrão de `conexao.py`, alinhado a `RABBITMQ_DEFAULT_USER` do Compose | Usuário já cadastrado no broker |
+| `RABBITMQ_PASSWORD` | Padrão de `conexao.py`, alinhado a `RABBITMQ_DEFAULT_PASS` do Compose | Senha desse usuário |
+
+O cliente lê as variáveis da janela atual e não carrega arquivos `.env`.
+Se o Compose usar uma porta alternativa, defina a mesma `RABBITMQ_PORT` na
+janela do cliente. Alterar usuário e senha no cliente não altera o cadastro
+do broker. `RABBITMQ_MANAGEMENT_PORT` configura apenas a porta do painel no Compose.
+
+A conexão faz uma tentativa por execução, com timeouts de abertura. Ainda não
+há reconexão automática. O verificador retorna:
+
+| Código | Significado e ação |
+| --- | --- |
+| `0` | Conexão aberta e encerrada normalmente |
+| `1` | Falha AMQP; conferir serviço, endereço, porta e disponibilidade |
+| `2` | Configuração inválida ou autenticação/acesso recusado; corrigir os valores |
+
+Um broker temporariamente indisponível pode permitir nova tentativa depois de
+recuperado. Credenciais incorretas ou uma porta não numérica exigem correção;
+repetir a execução com os mesmos valores não resolve esses erros.
+
+### Testes locais sem broker
+
+Após instalar as dependências:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s testes -p "teste_*.py" -v
+```
+
+São seis testes: valores padrão, configuração pelo ambiente, porta inválida
+e fechamento da conexão no uso normal, após erro e quando ela já está encerrada.
+Os testes substituem a abertura de conexão por um objeto simulado. Eles verificam
+a configuração e o ciclo de vida do cliente; a conexão com RabbitMQ real deve
+ser verificada separadamente pelo comando anterior.
+
+A instalação de Pika 1.3.2, o `pip check` e os seis testes sem broker foram
+verificados na própria `.venv` do projeto. A conexão AMQP abriu e encerrou
+normalmente, com código de retorno `0`, antes e depois da recriação do container.
+A conexão também foi confirmada após a atualização das credenciais. Ao alterar
+usuário ou senha novamente, repita o verificador para confirmar o acesso com
+os novos valores.
+
+| Arquivo | Responsabilidade |
+| --- | --- |
+| `requirements.txt` | Versão fixa da dependência Pika |
+| `conexao.py` | Parâmetros e ciclo de vida compartilhado da conexão |
+| `verificar_conexao.py` | Verificação manual da conexão, sem topologia |
+| `testes/teste_conexao.py` | Configuração e fechamento, sem exigir broker |
 
 ## Limites atuais
 
