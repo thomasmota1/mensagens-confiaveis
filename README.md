@@ -9,28 +9,30 @@
 Trabalho de Sistemas Distribuídos: um sistema de mensagens com entrega confiável,
 usando uma central de avisos de disciplinas como exemplo.
 
-> **Em desenvolvimento.** O RabbitMQ tem configuração para execução local.
-> A publicação, as assinaturas e o processamento de avisos ainda serão implementados.
+> **Em desenvolvimento.** Estão disponíveis o RabbitMQ local, a preparação
+> de exchange, filas e bindings e o produtor de avisos JSON. Os consumidores
+> e os mecanismos completos de confiabilidade ainda serão implementados.
 
 ## Objetivo e exemplo de uso
 
-Professores poderão publicar avisos sobre SD e PDM. O RabbitMQ encaminhará cada
-aviso às assinaturas interessadas, permitindo vários produtores e consumidores.
+Professores podem publicar avisos sobre SD e PDM. Com as assinaturas preparadas,
+o RabbitMQ encaminha cada aviso às filas interessadas. O processamento por
+consumidores será acrescentado posteriormente.
 
-As assinaturas previstas são:
+O comando `preparar.py` cadastra as seguintes assinaturas:
 
 | Assinatura | Filtro de tópico | Avisos recebidos no exemplo | Fila |
 | --- | --- | --- | --- |
-| A | `avisos.sd` | Apenas SD | Própria da assinatura A |
-| B | `avisos.pdm` | Apenas PDM | Própria da assinatura B |
-| C | `avisos.*` | SD e PDM | Própria da assinatura C |
+| A | `avisos.sd` | Apenas SD | `mensagens-confiaveis.assinatura.A` |
+| B | `avisos.pdm` | Apenas PDM | `mensagens-confiaveis.assinatura.B` |
+| C | `avisos.*` | SD e PDM | `mensagens-confiaveis.assinatura.C` |
 
 Por exemplo, um aviso publicado em `avisos.sd` deverá chegar a A e C. Um aviso
 em `avisos.pdm` deverá chegar a B e C. No filtro de C, `*` corresponde a
 exatamente uma palavra do tópico: também permite `avisos.redes`, caso esse
 tópico seja utilizado, mas não `avisos.sd.provas`.
 
-A, B e C identificam assinaturas. Cada assinatura terá sua própria fila.
+A, B e C identificam assinaturas. Cada assinatura tem sua própria fila.
 Instâncias que consomem a mesma fila dividem as entregas; assinaturas
 independentes precisam de filas diferentes.
 
@@ -74,7 +76,8 @@ duplicatas. Ela depende da preservação dos bancos e do volume do broker, de
 exchange e filas duráveis, de mensagens persistentes e da recuperação dos
 serviços, dos processos e dos reenvios. A garantia não cobre perda dos
 armazenamentos nem execução única de efeitos externos, como envio de email.
-Esses mecanismos ainda serão implementados.
+A publicação básica está disponível. Confirmações de publicação, processamento
+e recuperação desse fluxo ainda serão implementados.
 
 ## Tecnologias e responsabilidades
 
@@ -192,8 +195,7 @@ docker compose down --volumes
 O RabbitMQ alcançou o estado `healthy` com a imagem `rabbitmq:4.4.1-management`,
 e o acesso ao painel foi verificado. O container também foi removido com
 `docker compose down` e recriado em estado `healthy`, reutilizando o volume
-existente. A persistência de mensagens será verificada quando o fluxo de
-publicação e consumo estiver implementado.
+existente. A persistência de mensagens após reinício ainda não foi verificada.
 
 ## Conexão Python
 
@@ -276,15 +278,17 @@ Após instalar as dependências:
 .\.venv\Scripts\python.exe -m unittest discover -s testes -p "teste_*.py" -v
 ```
 
-São seis testes: valores padrão, configuração pelo ambiente, porta inválida
-e fechamento da conexão no uso normal, após erro e quando ela já está encerrada.
-Os testes substituem a abertura de conexão por um objeto simulado. Eles verificam
-a configuração e o ciclo de vida do cliente; a conexão com RabbitMQ real deve
-ser verificada separadamente pelo comando anterior.
+Os testes cobrem configuração e fechamento da conexão, declarações da
+topologia, argumentos do produtor, criação do JSON, metadados e falhas de
+publicação. As conexões e os canais são simulados. O teste com RabbitMQ real
+tem um comando separado, descrito na seção de publicação.
 
-A instalação de Pika 1.3.2, o `pip check` e os seis testes sem broker foram
-verificados na própria `.venv` do projeto. A conexão AMQP abriu e encerrou
-normalmente, com código de retorno `0`, antes e depois da recriação do container.
+Os 22 testes sem broker passaram na própria `.venv` do projeto: seis de conexão,
+sete de topologia e nove de criação e publicação de avisos.
+
+A instalação de Pika 1.3.2 e o `pip check` foram verificados na própria `.venv`
+do projeto. A conexão AMQP abriu e encerrou normalmente, com código de retorno
+`0`, antes e depois da recriação do container.
 A conexão também foi confirmada após a atualização das credenciais. Ao alterar
 usuário ou senha novamente, repita o verificador para confirmar o acesso com
 os novos valores.
@@ -295,13 +299,169 @@ os novos valores.
 | `conexao.py` | Parâmetros e ciclo de vida compartilhado da conexão |
 | `verificar_conexao.py` | Verificação manual da conexão, sem topologia |
 | `testes/teste_conexao.py` | Configuração e fechamento, sem exigir broker |
+| `topologia.py` | Nomes, exchange, filas e filtros das três assinaturas |
+| `preparar.py` | Preparação das assinaturas usando a conexão compartilhada |
+| `testes/teste_topologia.py` | Declarações, filtros e tratamento de falhas de preparação |
+| `produtor.py` | Argumentos, criação do aviso JSON e publicação na exchange existente |
+| `testes/teste_produtor.py` | Corpo, metadados, argumentos e erros, sem exigir broker |
+| `testes/integracao_produtor.py` | Verificação de publicação e roteamento com broker real |
+
+## Preparar exchange, filas e bindings
+
+Com o RabbitMQ em estado `healthy` e as dependências instaladas, execute:
+
+```powershell
+.\.venv\Scripts\python.exe preparar.py
+$LASTEXITCODE
+```
+
+Resultado esperado:
+
+```text
+Exchange preparada: mensagens-confiaveis.avisos (topic, durável).
+Assinatura A: mensagens-confiaveis.assinatura.A <- avisos.sd
+Assinatura B: mensagens-confiaveis.assinatura.B <- avisos.pdm
+Assinatura C: mensagens-confiaveis.assinatura.C <- avisos.*
+Topologia preparada.
+0
+```
+
+A exchange `mensagens-confiaveis.avisos` tem tipo `topic`, é durável e não tem
+exclusão automática. Cada assinatura usa uma fila durável, não exclusiva e
+sem exclusão automática. Os bindings ligam a exchange às filas pelos filtros
+da tabela no início deste documento.
+
+O comando abre um canal, declara todos os recursos e fecha a conexão, incluindo
+seus canais. A saída de sucesso só aparece após concluir a preparação e o
+fechamento. Ele pode ser repetido: recursos com os mesmos nomes e propriedades
+são reutilizados, sem criar outras filas ou bindings duplicados. Se houver um
+recurso com o mesmo nome e propriedades incompatíveis, o broker recusa a
+declaração. O comando informa o erro e preserva os recursos existentes.
+Uma falha pode deixar parte da topologia preparada; após corrigir a causa,
+execute o comando novamente.
+
+No painel, confira a exchange em **Exchanges** e as três filas em **Queues and
+Streams**. Na exchange, devem aparecer os três bindings com `avisos.sd`,
+`avisos.pdm` e `avisos.*`. O fechamento da conexão não remove esses recursos.
+
+| Código de retorno | Significado |
+| --- | --- |
+| `0` | Topologia preparada e conexão encerrada |
+| `1` | Falha AMQP; conferir broker, endereço, porta e disponibilidade |
+| `2` | Configuração inválida, autenticação/acesso recusado ou declaração rejeitada pelo broker |
+
+Prepare todas as assinaturas antes de publicar. O produtor usa a exchange
+existente; as filas e os bindings determinam o encaminhamento. Durabilidade
+da topologia e persistência de mensagens são verificações diferentes.
+
+A preparação foi executada duas vezes consecutivas no RabbitMQ real, ambas com
+código de retorno `0`. A API de gerenciamento confirmou uma exchange `topic`
+durável, três filas com as propriedades descritas e exatamente três bindings
+da aplicação, sem duplicação. Os recursos continuaram disponíveis após o
+fechamento das conexões. As demais definições de exchanges, filas e bindings
+do broker permaneceram inalteradas.
+
+## Publicar um aviso
+
+Com o RabbitMQ em estado `healthy`, execute `preparar.py` conforme a seção
+anterior. Se a preparação terminar com código `0`, publique:
+
+```powershell
+.\.venv\Scripts\python.exe produtor.py --produtor professor1 --topico avisos.sd --mensagem "A aula de SD começa às 19h"
+$LASTEXITCODE
+```
+
+Exemplo da saída do produtor, com um UUID diferente a cada execução:
+
+```text
+Aviso enviado: 550e8400-e29b-41d4-a716-446655440000
+Tópico: avisos.sd
+Envio sem confirmação do broker.
+0
+```
+
+O produtor aceita `avisos.sd` e `avisos.pdm`. `--mensagem` é obrigatório e deve
+conter texto; `--produtor` usa `produtor1` quando omitido e também deve conter
+texto quando informado. O conteúdo é preservado, incluindo acentos e espaços.
+Para publicar em PDM:
+
+```powershell
+.\.venv\Scripts\python.exe produtor.py --produtor professor2 --topico avisos.pdm --mensagem "O exercício de PDM está disponível"
+```
+
+O corpo enviado é um JSON em UTF-8 com os seguintes campos:
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "topico": "avisos.sd",
+  "conteudo": "A aula de SD começa às 19h",
+  "produtor": "professor1",
+  "criada_em": "2026-12-05T12:00:00+00:00"
+}
+```
+
+O UUID e a data em UTC são gerados uma vez por execução. O tópico também é
+usado como `routing_key`, e o mesmo ID é enviado na propriedade `message_id`.
+As propriedades incluem `content_type="application/json"`,
+`content_encoding="utf-8"` e `delivery_mode=2` (mensagem persistente).
+O produtor usa `abrir_conexao()` e fecha a conexão antes de anunciar o envio.
+
+| Código de retorno | Significado |
+| --- | --- |
+| `0` | Envio e fechamento sem erro observado; sem confirmação do broker |
+| `1` | Falha AMQP; conferir broker, endereço, porta e disponibilidade |
+| `2` | Argumentos ou configuração inválidos, autenticação/acesso recusado ou canal encerrado pelo broker |
+| `130` | Publicação interrompida com `Ctrl+C` |
+
+Esta versão faz uma tentativa. Ainda não usa publisher confirms, detecção de
+ausência de rota, armazenamento local ou reenvio. Código `0` não comprova
+armazenamento, encaminhamento nem processamento do aviso. Mesmo com
+`delivery_mode=2`, a confirmação de persistência depende de publisher confirms.
+Uma falha durante o envio pode deixar seu resultado desconhecido; executar o
+comando novamente gera outro ID.
+
+### Conferir o encaminhamento
+
+Sem consumidores ativos, uma publicação em cada tópico deve aumentar as
+mensagens disponíveis nas filas conforme a tabela:
+
+| Fila da assinatura | Após SD | Após PDM | Aumento total |
+| --- | --- | --- | --- |
+| A | +1 | 0 | +1 |
+| B | 0 | +1 | +1 |
+| C | +1 | +1 | +2 |
+
+As contagens podem ser consultadas em **Queues and Streams** no painel.
+Para verificar também o corpo e os metadados sem consumir os avisos dessas
+filas, execute o teste separado:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s testes -p "integracao_produtor.py" -v
+```
+
+Ele cria uma exchange `topic` com nome único e três filas temporárias, aplica
+os filtros das assinaturas, publica os dois avisos e confere os JSONs, IDs,
+tópicos e propriedades. As filas são exclusivas da conexão de teste e removidas
+no fechamento; a exchange de teste também é removida. O teste não depende de
+`preparar.py` nem altera as filas da aplicação. Ele verifica publicação e
+roteamento, sem verificar persistência após reinício ou processamento por
+consumidores.
+
+Na verificação local de 05/12/2026, os 22 testes sem broker passaram. O teste
+de integração falhou na abertura da conexão com `AMQPConnectionError`; o Docker
+Engine também estava indisponível. A publicação e o roteamento no broker real
+ainda precisam ser validados pelo comando acima.
 
 ## Limites atuais
 
-O fluxo de avisos ainda não está disponível. O projeto ainda não declara
-exchange, filas ou bindings da aplicação, nem publica ou consome mensagens.
-Persistência, confirmações e recuperação desse fluxo serão verificadas quando
-os respectivos componentes estiverem implementados.
+Estão disponíveis a conexão AMQP e a preparação da exchange, das filas e dos
+bindings, além do produtor JSON. Ainda não há consumidores, ACK de
+processamento, publisher confirms, detecção de ausência de rota, SQLite,
+deduplicação, reenvio ou reconexão automática. A garantia planejada de entrega
+pelo menos uma vez depende desses mecanismos. A marcação de mensagem
+persistente já está no produtor; sua sobrevivência ao reinício e o roteamento
+no broker real continuam pendentes de verificação.
 
 ## Referências
 
@@ -314,3 +474,4 @@ os respectivos componentes estiverem implementados.
 - [Docker Compose: iniciar serviços e aguardar saúde](https://docs.docker.com/reference/cli/docker/compose/up/)
 - [Docker Compose: encerrar serviços e remover volumes](https://docs.docker.com/reference/cli/docker/compose/down/)
 - [RabbitMQ: administração de usuários e permissões](https://www.rabbitmq.com/docs/man/rabbitmqctl.8)
+- [RabbitMQ: propriedades e durabilidade de filas](https://www.rabbitmq.com/docs/queues)
