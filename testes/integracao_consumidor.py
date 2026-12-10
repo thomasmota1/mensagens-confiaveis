@@ -4,6 +4,8 @@ import uuid
 from contextlib import ExitStack, contextmanager
 from unittest.mock import call, patch
 
+import pika
+
 import consumidor
 from conexao import abrir_conexao
 from produtor import criar_mensagem, publicar
@@ -77,14 +79,48 @@ class IntegracaoConsumidor(unittest.TestCase):
         aviso = criar_mensagem("avisos.sd", "Aviso para reentrega", "professor1")
         publicar(aviso)
 
-        with patch("consumidor.exibir_aviso", side_effect=OSError("Falha de saída simulada")):
-            with self.assertRaises(OSError):
-                consumidor.consumir("A", limite=1)
+        with patch("consumidor.exibir_aviso") as exibir:
+            with self.assertRaises(consumidor.FalhaSimulada):
+                consumidor.consumir("A", limite=1, falhar_antes_ack=True)
+        exibir.assert_called_once_with("A", aviso, False)
 
         with patch("consumidor.exibir_aviso") as exibir:
             quantidade = consumidor.consumir("A", limite=1)
         self.assertEqual(quantidade, 1)
         exibir.assert_called_once_with("A", aviso, True)
+        self.conferir_fila_vazia("A")
+
+    def test_reconecta_apos_falha_injetada_e_retoma_consumo(self):
+        primeiro = criar_mensagem("avisos.sd", "Antes da falha", "professor1")
+        segundo = criar_mensagem("avisos.sd", "Depois da reconexão", "professor1")
+        publicar(primeiro)
+        aberturas = 0
+
+        @contextmanager
+        def abrir_e_interromper():
+            nonlocal aberturas
+            aberturas += 1
+            with abrir_com_timeout() as conexao:
+                if aberturas == 1:
+                    def interromper():
+                        raise pika.exceptions.StreamLostError("Falha de conexão injetada")
+                    conexao.call_later(0.1, interromper)
+                else:
+                    publicar(segundo)
+                yield conexao
+
+        with (
+            patch("consumidor.abrir_conexao", abrir_e_interromper),
+            patch("consumidor.exibir_aviso") as exibir,
+            patch("consumidor.time.sleep") as esperar,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            quantidade = consumidor.consumir("A", limite=2)
+        self.assertEqual(quantidade, 2)
+        self.assertEqual(aberturas, 2)
+        self.assertEqual(exibir.call_args_list,
+                         [call("A", primeiro, False), call("A", segundo, False)])
+        esperar.assert_called_once_with(1)
         self.conferir_fila_vazia("A")
 
 
