@@ -53,8 +53,9 @@ ao encerrar o produtor.
 
 O RabbitMQ pode reentregar uma mensagem cujo ACK ficou pendente quando o canal
 ou a conexão fechou. Reenvios após a perda da confirmação de publicação e
-reentregas de avisos já exibidos podem gerar duplicatas. Nesta versão, reinicie
-o consumidor para retomar o consumo após uma falha de conexão.
+reentregas de avisos já exibidos podem gerar duplicatas. Consumidores ativos
+tentam se reconectar após falhas temporárias, com um segundo entre tentativas.
+Processos encerrados precisam ser iniciados novamente.
 
 ## Tecnologias e responsabilidades
 
@@ -257,7 +258,8 @@ Após instalar as dependências:
 
 Os testes simulam as conexões e os canais. Cobrem a topologia, o formato dos
 avisos, as confirmações e tentativas do produtor e a ordem entre a exibição e
-o ACK do consumidor. Os 41 testes passaram na `.venv` do projeto.
+o ACK do consumidor, a falha controlada e a reconexão. Os 44 testes passaram na
+`.venv` do projeto.
 
 A instalação de Pika 1.3.2 e o `pip check` foram verificados na própria `.venv`
 do projeto. A conexão AMQP abriu e encerrou normalmente, com código de retorno
@@ -430,7 +432,45 @@ pelos consumidores.
 
 Cada consumidor usa a fila da sua assinatura, valida o JSON, exibe o aviso e
 só então envia o ACK. `--limite 1` encerra o processo após enviar um ACK. O
-padrão `--limite 0` mantém o consumo até `Ctrl+C` ou uma falha.
+padrão `--limite 0` mantém o consumo até `Ctrl+C` ou uma falha que encerre o
+processo. O total de ACKs contado pelo limite é mantido entre reconexões.
+
+### Demonstrar reentrega após a exibição
+
+Use apenas uma instância da assinatura A neste cenário. Prepare as assinaturas
+com `preparar.py` e publique um aviso de SD. Inicie A com a falha controlada.
+
+```powershell
+.\.venv\Scripts\python.exe consumidor.py --nome A --falhar-antes-ack
+$LASTEXITCODE
+```
+
+O consumidor exibe o aviso e encerra com código `3` antes do ACK. Execute
+novamente com a opção de consumo normal.
+
+```powershell
+.\.venv\Scripts\python.exe consumidor.py --nome A --limite 1
+```
+
+O mesmo ID aparece novamente com `Reentrega: True`. Depois da exibição, o
+consumidor envia o ACK e encerra. Cada exibição conta como processamento,
+portanto esse cenário produz um processamento duplicado.
+
+### Demonstrar reconexão
+
+Mantenha um consumidor aberto e, em outra janela na pasta do projeto, pare e
+inicie o broker preservando seu volume.
+
+```powershell
+docker compose stop rabbitmq
+docker compose up -d --wait
+```
+
+O consumidor registra a falha e tenta se reconectar. Quando aparecer novamente
+a mensagem de espera por avisos, publique um novo aviso no tópico da assinatura.
+O consumidor deve exibi-lo e confirmar a entrega. A detecção da falha pode levar
+alguns segundos. Erros de credenciais, fila ou configuração encerram o processo
+para que os valores sejam corrigidos.
 
 ## Testes de integração com RabbitMQ
 
@@ -440,15 +480,15 @@ Com o broker em execução, rode a suíte de integração.
 .\.venv\Scripts\python.exe -m unittest discover -s testes -p "integracao_*.py" -v
 ```
 
-Os quatro testes de publicação com rota, ausência de rota, consumo com ACK e
-reentrega com o mesmo ID passaram com RabbitMQ 4.4.1. A suíte cria e remove
-seus próprios recursos. Os testes do consumidor usam uma exchange e filas
-duráveis.
+Os cinco testes de publicação com rota, ausência de rota, consumo com ACK,
+reentrega após falha controlada e retomada após reconexão passaram com RabbitMQ
+4.4.1. A suíte cria e remove seus próprios recursos. O teste de reconexão
+injeta uma exceção AMQP e verifica a retomada do consumo em uma nova conexão
+com o broker real. O roteiro de parada e retorno do broker permite verificar
+a recuperação após uma interrupção do serviço.
 
 ## Próximas entregas
 
-8. Reconexão dos consumidores e falha controlada antes do ACK para demonstrar a
-   reentrega.
 9. Consolidação dos testes com RabbitMQ, exemplos reproduzíveis e atualização do
    README.
 

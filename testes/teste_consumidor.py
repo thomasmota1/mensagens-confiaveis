@@ -157,15 +157,19 @@ class TesteConsumidor(unittest.TestCase):
         self.canal.basic_ack.assert_not_called()
         self.conexao.close.assert_called_once_with()
 
-    def test_falha_no_ack_nao_tenta_novamente(self):
+    def test_falha_no_ack_tenta_reconectar(self):
         self.canal.start_consuming.side_effect = self.entregar
         self.canal.basic_ack.side_effect = pika.exceptions.StreamLostError()
-        with patch("conexao.pika.BlockingConnection", return_value=self.conexao) as criar:
+        with (
+            patch("conexao.pika.BlockingConnection", return_value=self.conexao) as criar,
+            patch("consumidor.time.sleep", side_effect=KeyboardInterrupt()) as esperar,
+        ):
             codigo, saida, erros = self.executar()
-        self.assertEqual(codigo, 1)
+        self.assertEqual(codigo, 0)
         self.assertIn("Aula às 19h", saida)
         self.assertIn("StreamLostError", erros)
         criar.assert_called_once()
+        esperar.assert_called_once_with(1)
         self.canal.basic_ack.assert_called_once_with(delivery_tag=43)
         self.conexao.close.assert_called_once_with()
 
@@ -222,11 +226,14 @@ class TesteConsumidor(unittest.TestCase):
                 self.canal.basic_ack.assert_not_called()
                 self.conexao.close.assert_called_once_with()
 
-    def test_falhas_amqp_encerram_sem_reconexao(self):
+    def test_falhas_temporarias_tentam_reconectar(self):
         for etapa in ("abertura", "qos", "registro", "consumo", "fechamento"):
             with self.subTest(etapa=etapa):
                 self.setUp()
-                with patch("conexao.pika.BlockingConnection", return_value=self.conexao) as criar:
+                with (
+                    patch("conexao.pika.BlockingConnection", return_value=self.conexao) as criar,
+                    patch("consumidor.time.sleep", side_effect=KeyboardInterrupt()) as esperar,
+                ):
                     operacao = {
                         "abertura": criar,
                         "qos": self.canal.basic_qos,
@@ -236,12 +243,65 @@ class TesteConsumidor(unittest.TestCase):
                     }[etapa]
                     operacao.side_effect = pika.exceptions.StreamLostError()
                     codigo, _, erros = self.executar()
-                self.assertEqual(codigo, 1)
+                self.assertEqual(codigo, 0)
                 self.assertIn("StreamLostError", erros)
                 criar.assert_called_once()
+                esperar.assert_called_once_with(1)
                 self.canal.basic_ack.assert_not_called()
                 if etapa != "abertura":
                     self.conexao.close.assert_called_once_with()
+
+    def test_falha_controlada_exibe_e_encerra_sem_ack(self):
+        self.canal.start_consuming.side_effect = self.entregar
+        with (
+            patch("conexao.pika.BlockingConnection", return_value=self.conexao),
+            patch("consumidor.time.sleep") as esperar,
+        ):
+            codigo, saida, erros = self.executar(["--nome", "A", "--falhar-antes-ack"])
+        self.assertEqual(codigo, 3)
+        self.assertIn("Aula às 19h", saida)
+        self.assertIn(self.mensagem["id"], erros)
+        self.canal.basic_ack.assert_not_called()
+        self.conexao.close.assert_called_once_with()
+        esperar.assert_not_called()
+
+    def test_reconexao_preserva_contagem_total_do_limite(self):
+        primeira = Mock(is_open=True)
+        canal_anterior = primeira.channel.return_value = Mock(spec_set=BlockingChannel)
+
+        def receber_e_falhar():
+            callback = canal_anterior.basic_consume.call_args.kwargs["on_message_callback"]
+            callback(canal_anterior, self.entrega, self.propriedades, self.corpo)
+            raise pika.exceptions.StreamLostError()
+
+        canal_anterior.start_consuming.side_effect = receber_e_falhar
+        self.canal.start_consuming.side_effect = self.entregar
+        with (
+            patch("conexao.pika.BlockingConnection", side_effect=[primeira, self.conexao]) as criar,
+            patch("consumidor.time.sleep") as esperar,
+        ):
+            codigo, saida, erros = self.executar(["--nome", "A", "--limite", "2"])
+        self.assertEqual(codigo, 0)
+        self.assertIn("2 ACK(s)", saida)
+        self.assertIn("Nova tentativa", erros)
+        self.assertEqual(criar.call_count, 2)
+        canal_anterior.stop_consuming.assert_not_called()
+        self.canal.stop_consuming.assert_called_once()
+        esperar.assert_called_once_with(1)
+        primeira.close.assert_called_once()
+        self.conexao.close.assert_called_once()
+
+    def test_recusa_de_conexao_nao_tenta_reconectar(self):
+        with (
+            patch("conexao.pika.BlockingConnection",
+                  side_effect=pika.exceptions.ConnectionClosedByBroker(530, "NOT_ALLOWED")) as criar,
+            patch("consumidor.time.sleep") as esperar,
+        ):
+            codigo, _, erros = self.executar()
+        self.assertEqual(codigo, 2)
+        self.assertIn("530", erros)
+        criar.assert_called_once()
+        esperar.assert_not_called()
 
 
 if __name__ == "__main__":
