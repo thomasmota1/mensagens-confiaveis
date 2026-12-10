@@ -4,12 +4,28 @@ import unittest
 import uuid
 from unittest.mock import patch
 
+import pika
+
 from conexao import abrir_conexao
 from produtor import criar_mensagem, publicar
 from topologia import ASSINATURAS, EXCHANGE
 
 
 class IntegracaoProdutor(unittest.TestCase):
+    def test_deteccao_de_publicacao_sem_rota(self):
+        exchange = f"{EXCHANGE}.teste.{uuid.uuid4().hex}"
+        aviso = criar_mensagem("avisos.sd", "Aviso sem fila", "professor1")
+        with abrir_conexao() as conexao:
+            canal = conexao.channel()
+            canal.exchange_declare(exchange=exchange, exchange_type="topic",
+                                   durable=False, auto_delete=False)
+            try:
+                with patch("produtor.EXCHANGE", exchange):
+                    with self.assertRaises(pika.exceptions.UnroutableError):
+                        publicar(aviso)
+            finally:
+                canal.exchange_delete(exchange=exchange)
+
     def test_json_e_metadados_chegam_somente_as_assinaturas_compativeis(self):
         exchange = f"{EXCHANGE}.teste.{uuid.uuid4().hex}"
         sd = criar_mensagem("avisos.sd", "Aula de SD às 19h", "professor1")

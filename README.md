@@ -4,20 +4,18 @@
 ![Pika 1.3.2](https://img.shields.io/badge/Pika-1.3.2-3776AB)
 ![RabbitMQ 4.4.1](https://img.shields.io/badge/RabbitMQ-4.4.1-FF6600?logo=rabbitmq&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
 
 Trabalho de Sistemas Distribuídos: um sistema de mensagens com entrega confiável,
 usando uma central de avisos de disciplinas como exemplo.
 
-> **Em desenvolvimento.** Estão disponíveis o RabbitMQ local, a preparação
-> de exchange, filas e bindings e o produtor de avisos JSON. Os consumidores
-> e os mecanismos completos de confiabilidade ainda serão implementados.
+> **Em desenvolvimento.** O produtor aguarda a confirmação do RabbitMQ e os
+> consumidores A, B e C enviam ACK manual depois de exibir os avisos.
 
 ## Objetivo e exemplo de uso
 
 Professores podem publicar avisos sobre SD e PDM. Com as assinaturas preparadas,
-o RabbitMQ encaminha cada aviso às filas interessadas. O processamento por
-consumidores será acrescentado posteriormente.
+o RabbitMQ encaminha cada aviso às filas interessadas e os consumidores exibem
+os avisos no terminal.
 
 O comando `preparar.py` cadastra as seguintes assinaturas:
 
@@ -36,48 +34,27 @@ A, B e C identificam assinaturas. Cada assinatura tem sua própria fila.
 Instâncias que consomem a mesma fila dividem as entregas; assinaturas
 independentes precisam de filas diferentes.
 
-## Arquitetura e confiabilidade previstas
+## Arquitetura e confiabilidade
 
-O fluxo será: produtores → exchange `topic` no RabbitMQ → filas das assinaturas
-→ consumidores → registro do aviso no SQLite → ACK do consumidor.
+O produtor envia os avisos à exchange `topic`, que os encaminha às filas das
+assinaturas. A exchange e as filas são duráveis, as mensagens são marcadas como
+persistentes e o volume do RabbitMQ guarda os dados do broker.
 
-O produtor guardará publicações pendentes antes do envio, aguardará a
-confirmação do broker e identificará publicações sem fila compatível.
-Uma publicação sem rota continuará pendente para reenvio, sem ser considerada
-concluída. A confirmação de publicação, isoladamente, também pode ocorrer sem
-encaminhamento a qualquer fila.
+Cada consumidor valida o aviso e o processa ao exibi-lo no terminal. O
+consumidor envia o ACK manual ao broker depois de concluir a exibição.
 
-A verificação de rota permitirá detectar quando nenhuma fila receber a
-publicação. Se apenas parte das assinaturas esperadas estiver cadastrada,
-a publicação ainda poderá encontrar uma rota. Por isso, todas as filas e
-seus vínculos com os tópicos deverão ser preparados antes das publicações.
+O produtor aguarda a confirmação de publicação (*publisher confirm*) e
+detecta o caso em que nenhuma fila combina com o tópico. Uma única fila
+compatível já permite o encaminhamento. Execute `preparar.py` para cadastrar
+todas as assinaturas esperadas.
 
-O processamento consistirá em registrar o aviso no SQLite. O consumidor enviará
-o ACK somente após concluir a transação de gravação. Esse ACK informa ao broker
-o processamento de uma entrega; a confirmação ao produtor se refere à
-publicação. São confirmações com responsabilidades diferentes.
+Publicações ainda não aceitas pelo broker existem apenas em memória e se perdem
+ao encerrar o produtor.
 
-Entregas sem ACK voltarão à fila após o fechamento do canal ou da conexão ser
-detectado pelo broker e poderão ser reentregues. Os reenvios preservarão ID e
-conteúdo. O reconhecimento de duplicatas será independente por assinatura,
-usando os registros persistidos no respectivo banco SQLite.
-
-Instâncias da mesma assinatura precisarão consultar o mesmo histórico para
-reconhecer avisos já registrados por outra instância. Bancos SQLite independentes
-não oferecerão deduplicação entre si. O uso simultâneo de instâncias da mesma
-assinatura será documentado e verificado quando esse comportamento for implementado.
-
-Consumidores em execução tentarão restabelecer a conexão e retomar o consumo
-após falhas temporárias. Processos encerrados precisarão ser iniciados novamente.
-Erros de credenciais ou de configuração exigirão correção.
-
-A estratégia planejada é entrega **pelo menos uma vez**, com possibilidade de
-duplicatas. Ela depende da preservação dos bancos e do volume do broker, de
-exchange e filas duráveis, de mensagens persistentes e da recuperação dos
-serviços, dos processos e dos reenvios. A garantia não cobre perda dos
-armazenamentos nem execução única de efeitos externos, como envio de email.
-A publicação básica está disponível. Confirmações de publicação, processamento
-e recuperação desse fluxo ainda serão implementados.
+O RabbitMQ pode reentregar uma mensagem cujo ACK ficou pendente quando o canal
+ou a conexão fechou. Reenvios após a perda da confirmação de publicação e
+reentregas de avisos já exibidos podem gerar duplicatas. Nesta versão, reinicie
+o consumidor para retomar o consumo após uma falha de conexão.
 
 ## Tecnologias e responsabilidades
 
@@ -87,7 +64,6 @@ e recuperação desse fluxo ainda serão implementados.
 | Pika | `1.3.2` | Comunicação Python com o RabbitMQ |
 | RabbitMQ | Imagem `rabbitmq:4.4.1-management` | Encaminhamento e armazenamento das entregas |
 | Docker Compose | Docker Desktop no Windows, com WSL 2 e containers Linux | Definir e iniciar o serviço RabbitMQ e seu volume |
-| SQLite (planejado) | Acesso pelo módulo `sqlite3` da biblioteca padrão do Python | Persistir publicações pendentes e avisos processados |
 
 As verificações realizadas e seus limites são descritos nas seções abaixo.
 
@@ -257,8 +233,9 @@ Se o Compose usar uma porta alternativa, defina a mesma `RABBITMQ_PORT` na
 janela do cliente. Alterar usuário e senha no cliente não altera o cadastro
 do broker. `RABBITMQ_MANAGEMENT_PORT` configura apenas a porta do painel no Compose.
 
-A conexão faz uma tentativa por execução, com timeouts de abertura. Ainda não
-há reconexão automática. O verificador retorna:
+Cada chamada de `abrir_conexao()` faz uma tentativa de conexão com prazo de
+abertura. O produtor abre uma nova conexão a cada tentativa de publicação.
+O verificador usa uma chamada de `abrir_conexao()`.
 
 | Código | Significado e ação |
 | --- | --- |
@@ -278,13 +255,9 @@ Após instalar as dependências:
 .\.venv\Scripts\python.exe -m unittest discover -s testes -p "teste_*.py" -v
 ```
 
-Os testes cobrem configuração e fechamento da conexão, declarações da
-topologia, argumentos do produtor, criação do JSON, metadados e falhas de
-publicação. As conexões e os canais são simulados. O teste com RabbitMQ real
-tem um comando separado, descrito na seção de publicação.
-
-Os 22 testes sem broker passaram na própria `.venv` do projeto: seis de conexão,
-sete de topologia e nove de criação e publicação de avisos.
+Os testes simulam as conexões e os canais. Cobrem a topologia, o formato dos
+avisos, as confirmações e tentativas do produtor e a ordem entre a exibição e
+o ACK do consumidor. Os 41 testes passaram na `.venv` do projeto.
 
 A instalação de Pika 1.3.2 e o `pip check` foram verificados na própria `.venv`
 do projeto. A conexão AMQP abriu e encerrou normalmente, com código de retorno
@@ -302,9 +275,12 @@ os novos valores.
 | `topologia.py` | Nomes, exchange, filas e filtros das três assinaturas |
 | `preparar.py` | Preparação das assinaturas usando a conexão compartilhada |
 | `testes/teste_topologia.py` | Declarações, filtros e tratamento de falhas de preparação |
-| `produtor.py` | Argumentos, criação do aviso JSON e publicação na exchange existente |
-| `testes/teste_produtor.py` | Corpo, metadados, argumentos e erros, sem exigir broker |
-| `testes/integracao_produtor.py` | Verificação de publicação e roteamento com broker real |
+| `produtor.py` | Criação do aviso JSON, publicação confirmada e tentativas limitadas |
+| `testes/teste_produtor.py` | Metadados, confirmação, erro de rota e reenvios, sem exigir broker |
+| `testes/integracao_produtor.py` | Roteamento e ausência de rota com broker real |
+| `consumidor.py` | Consumo por assinatura, validação, exibição e ACK manual |
+| `testes/teste_consumidor.py` | Validação, ordem do ACK e falhas, sem exigir broker |
+| `testes/integracao_consumidor.py` | Consumo, ACK e reentrega em filas de teste |
 
 ## Preparar exchange, filas e bindings
 
@@ -376,7 +352,7 @@ Exemplo da saída do produtor, com um UUID diferente a cada execução:
 ```text
 Aviso enviado: 550e8400-e29b-41d4-a716-446655440000
 Tópico: avisos.sd
-Envio sem confirmação do broker.
+Publicação confirmada pelo broker.
 0
 ```
 
@@ -405,21 +381,22 @@ O UUID e a data em UTC são gerados uma vez por execução. O tópico também é
 usado como `routing_key`, e o mesmo ID é enviado na propriedade `message_id`.
 As propriedades incluem `content_type="application/json"`,
 `content_encoding="utf-8"` e `delivery_mode=2` (mensagem persistente).
-O produtor usa `abrir_conexao()` e fecha a conexão antes de anunciar o envio.
+O produtor usa `confirm_delivery()` e publica com `mandatory=True`. Ele aguarda
+a confirmação do RabbitMQ antes de anunciar o envio. Uma publicação sem fila
+compatível encerra a execução com erro.
 
 | Código de retorno | Significado |
 | --- | --- |
-| `0` | Envio e fechamento sem erro observado; sem confirmação do broker |
-| `1` | Falha AMQP; conferir broker, endereço, porta e disponibilidade |
-| `2` | Argumentos ou configuração inválidos, autenticação/acesso recusado ou canal encerrado pelo broker |
+| `0` | Publicação confirmada pelo broker com pelo menos uma fila compatível |
+| `1` | Falha AMQP ou confirmação negativa depois das tentativas aplicáveis |
+| `2` | Ausência de rota, argumentos ou configuração inválidos, acesso recusado ou canal encerrado pelo broker |
 | `130` | Publicação interrompida com `Ctrl+C` |
 
-Esta versão faz uma tentativa. Ainda não usa publisher confirms, detecção de
-ausência de rota, armazenamento local ou reenvio. Código `0` não comprova
-armazenamento, encaminhamento nem processamento do aviso. Mesmo com
-`delivery_mode=2`, a confirmação de persistência depende de publisher confirms.
-Uma falha durante o envio pode deixar seu resultado desconhecido; executar o
-comando novamente gera outro ID.
+Por padrão, o produtor faz até três tentativas, incluindo a inicial, com um
+segundo entre elas. Use `--tentativas` para alterar esse total. Falhas
+temporárias de conexão e confirmações negativas podem levar a um reenvio. As
+tentativas da mesma execução mantêm o ID e o conteúdo. Um novo comando gera
+outro ID.
 
 ### Conferir o encaminhamento
 
@@ -432,36 +409,48 @@ mensagens disponíveis nas filas conforme a tabela:
 | B | 0 | +1 | +1 |
 | C | +1 | +1 | +2 |
 
-As contagens podem ser consultadas em **Queues and Streams** no painel.
-Para verificar também o corpo e os metadados sem consumir os avisos dessas
-filas, execute o teste separado:
+As contagens podem ser consultadas em **Queues and Streams** no painel. Os
+testes de integração usam recursos próprios para conferir o roteamento, o
+corpo e os metadados dos avisos.
+
+## Consumir avisos com ACK manual
+
+Com o RabbitMQ em execução e as assinaturas preparadas, execute cada comando
+em uma janela do PowerShell.
+
+| Assinatura | Comando |
+| --- | --- |
+| A | `.\.venv\Scripts\python.exe consumidor.py --nome A` |
+| B | `.\.venv\Scripts\python.exe consumidor.py --nome B` |
+| C | `.\.venv\Scripts\python.exe consumidor.py --nome C` |
+
+Publique um aviso de SD e outro de PDM em outra janela. A e C exibem o aviso de
+SD. B e C exibem o de PDM. Compare o ID mostrado pelo produtor com o ID exibido
+pelos consumidores.
+
+Cada consumidor usa a fila da sua assinatura, valida o JSON, exibe o aviso e
+só então envia o ACK. `--limite 1` encerra o processo após enviar um ACK. O
+padrão `--limite 0` mantém o consumo até `Ctrl+C` ou uma falha.
+
+## Testes de integração com RabbitMQ
+
+Com o broker em execução, rode a suíte de integração.
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s testes -p "integracao_produtor.py" -v
+.\.venv\Scripts\python.exe -m unittest discover -s testes -p "integracao_*.py" -v
 ```
 
-Ele cria uma exchange `topic` com nome único e três filas temporárias, aplica
-os filtros das assinaturas, publica os dois avisos e confere os JSONs, IDs,
-tópicos e propriedades. As filas são exclusivas da conexão de teste e removidas
-no fechamento; a exchange de teste também é removida. O teste não depende de
-`preparar.py` nem altera as filas da aplicação. Ele verifica publicação e
-roteamento, sem verificar persistência após reinício ou processamento por
-consumidores.
+Os quatro testes de publicação com rota, ausência de rota, consumo com ACK e
+reentrega com o mesmo ID passaram com RabbitMQ 4.4.1. A suíte cria e remove
+seus próprios recursos. Os testes do consumidor usam uma exchange e filas
+duráveis.
 
-Na verificação local de 05/12/2026, os 22 testes sem broker passaram. O teste
-de integração falhou na abertura da conexão com `AMQPConnectionError`; o Docker
-Engine também estava indisponível. A publicação e o roteamento no broker real
-ainda precisam ser validados pelo comando acima.
+## Próximas entregas
 
-## Limites atuais
-
-Estão disponíveis a conexão AMQP e a preparação da exchange, das filas e dos
-bindings, além do produtor JSON. Ainda não há consumidores, ACK de
-processamento, publisher confirms, detecção de ausência de rota, SQLite,
-deduplicação, reenvio ou reconexão automática. A garantia planejada de entrega
-pelo menos uma vez depende desses mecanismos. A marcação de mensagem
-persistente já está no produtor; sua sobrevivência ao reinício e o roteamento
-no broker real continuam pendentes de verificação.
+8. Reconexão dos consumidores e falha controlada antes do ACK para demonstrar a
+   reentrega.
+9. Consolidação dos testes com RabbitMQ, exemplos reproduzíveis e atualização do
+   README.
 
 ## Referências
 
