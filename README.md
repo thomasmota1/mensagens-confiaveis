@@ -8,8 +8,9 @@
 Trabalho de Sistemas Distribuídos: um sistema de mensagens com entrega confiável,
 usando uma central de avisos de disciplinas como exemplo.
 
-> **Em desenvolvimento.** O produtor aguarda a confirmação do RabbitMQ e os
-> consumidores A, B e C enviam ACK manual depois de exibir os avisos.
+O produtor aguarda a confirmação do RabbitMQ e os consumidores A, B e C enviam
+ACK manual depois de exibir os avisos. O projeto inclui reconexão, simulação de
+falha antes do ACK e validação automatizada com um broker isolado.
 
 ## Objetivo e exemplo de uso
 
@@ -56,6 +57,10 @@ ou a conexão fechou. Reenvios após a perda da confirmação de publicação e
 reentregas de avisos já exibidos podem gerar duplicatas. Consumidores ativos
 tentam se reconectar após falhas temporárias, com um segundo entre tentativas.
 Processos encerrados precisam ser iniciados novamente.
+
+A confirmação do produtor indica aceitação pelo broker; o ACK do consumidor
+indica que a exibição terminou. Nenhuma dessas confirmações elimina a possibilidade
+de duplicatas. Não há deduplicação nem garantia de processamento exatamente uma vez.
 
 ## Tecnologias e responsabilidades
 
@@ -172,7 +177,8 @@ docker compose down --volumes
 O RabbitMQ alcançou o estado `healthy` com a imagem `rabbitmq:4.4.1-management`,
 e o acesso ao painel foi verificado. O container também foi removido com
 `docker compose down` e recriado em estado `healthy`, reutilizando o volume
-existente. A persistência de mensagens após reinício ainda não foi verificada.
+existente. O comando de validação completa, descrito ao final, também verifica
+mensagens persistentes e bindings após recriar o container com o mesmo volume.
 
 ## Conexão Python
 
@@ -220,6 +226,12 @@ filas ou bindings, nem publica mensagens.
 o `finally` fecha a conexão caso ela ainda esteja aberta, inclusive se houver
 uma exceção no código que a utiliza.
 
+Uma perda de TCP durante a negociação inicial pode ser informada pela Pika
+1.3.2 como `IncompatibleProtocolError` contendo `StreamLostError`. A conexão
+compartilhada reconhece esse caso como falha temporária de transporte, permitindo
+as tentativas do produtor e a reconexão do consumidor. Outros erros de protocolo
+continuam sendo tratados como configuração inválida.
+
 ### Configurar o cliente
 
 | Variável de ambiente | Padrão | Uso |
@@ -256,9 +268,13 @@ Após instalar as dependências:
 .\.venv\Scripts\python.exe -m unittest discover -s testes -p "teste_*.py" -v
 ```
 
+O comando `.\.venv\Scripts\python.exe validar.py` executa a mesma suíte e
+retorna `0` quando todos os testes passam. Não exige Docker nem abre conexão AMQP.
+
 Os testes simulam as conexões e os canais. Cobrem a topologia, o formato dos
 avisos, as confirmações e tentativas do produtor e a ordem entre a exibição e
-o ACK do consumidor, a falha controlada e a reconexão. Os 44 testes passaram na
+o ACK do consumidor, a falha controlada, a reconexão e a perda de TCP durante
+a negociação inicial. Os 49 testes passaram na
 `.venv` do projeto.
 
 A instalação de Pika 1.3.2 e o `pip check` foram verificados na própria `.venv`
@@ -283,6 +299,8 @@ os novos valores.
 | `consumidor.py` | Consumo por assinatura, validação, exibição e ACK manual |
 | `testes/teste_consumidor.py` | Validação, ordem do ACK e falhas, sem exigir broker |
 | `testes/integracao_consumidor.py` | Consumo, ACK e reentrega em filas de teste |
+| `validar.py` | Execução dos testes e ciclo de vida de um broker isolado opcional |
+| `testes/recuperacao_broker.py` | Persistência após recriação e reconexão após parada real |
 
 ## Preparar exchange, filas e bindings
 
@@ -435,6 +453,16 @@ só então envia o ACK. `--limite 1` encerra o processo após enviar um ACK. O
 padrão `--limite 0` mantém o consumo até `Ctrl+C` ou uma falha que encerre o
 processo. O total de ACKs contado pelo limite é mantido entre reconexões.
 
+| Código de retorno | Significado |
+| --- | --- |
+| `0` | Limite de ACKs atingido ou encerramento com `Ctrl+C` |
+| `1` | Falha AMQP não recuperável automaticamente ou falha na exibição |
+| `2` | Argumentos, configuração ou aviso inválidos; acesso ou consumo recusado |
+| `3` | Falha controlada depois da exibição e antes do ACK |
+
+Um aviso inválido encerra o consumidor sem ACK. A entrega volta à fila ao
+fechar a conexão; a mensagem deve ser investigada antes de reiniciar o consumo.
+
 ### Demonstrar reentrega após a exibição
 
 Use apenas uma instância da assinatura A neste cenário. Prepare as assinaturas
@@ -487,10 +515,95 @@ injeta uma exceção AMQP e verifica a retomada do consumo em uma nova conexão
 com o broker real. O roteiro de parada e retorno do broker permite verificar
 a recuperação após uma interrupção do serviço.
 
-## Próximas entregas
+## Validação completa em um broker isolado
 
-9. Consolidação dos testes com RabbitMQ, exemplos reproduzíveis e atualização do
-   README.
+Com as dependências instaladas e o Docker Desktop aberto com containers Linux:
+
+```powershell
+.\.venv\Scripts\python.exe validar.py --com-broker
+$LASTEXITCODE
+```
+
+O comando executa os 49 testes locais, inicia a mesma imagem do `compose.yaml`
+em um projeto `mensagens-confiaveis-testes-<identificador>` e roda os cinco
+testes de integração. Em seguida executa dois cenários adicionais:
+
+1. Publica SD e PDM, repete a preparação e remove o container preservando seu
+   volume. Após recriá-lo, publica outro aviso sem declarar novamente a
+   topologia. Confere os IDs, o conteúdo e os tópicos nas filas A, B e C,
+   incluindo as mensagens anteriores à recriação e os bindings recuperados.
+2. Inicia um processo real de `consumidor.py`, para o broker e observa a
+   tentativa de reconexão. Após o retorno do broker, verifica que o mesmo
+   processo recebe um novo aviso, envia o ACK e encerra com código `0`.
+
+As portas são atribuídas pelo Docker em `127.0.0.1`; a porta AMQP escolhida é
+mantida nas reinicializações. Não é necessário liberar 5672 e 15672 nem alterar
+variáveis na janela. As credenciais do broker de
+teste são obtidas do Compose. O projeto de teste tem container, rede e volume
+próprios. Ao terminar, inclusive em falhas de teste, o comando remove esses
+recursos. O broker normal e as filas de outros projetos são preservados.
+
+Cada etapa tem um prazo máximo. Se o processo for encerrado à força ou o Docker
+ficar indisponível durante a limpeza, use o nome do projeto impresso na saída
+para remover apenas os recursos daquela execução:
+
+```powershell
+docker compose -p <nome-do-projeto-de-teste> down --volumes
+```
+
+O resultado esperado é `Validação concluída com sucesso.` e código `0`.
+Qualquer teste ou comando obrigatório que falhar produz código diferente de
+zero. Não é necessário iniciar o broker normal nem executar `preparar.py`
+antes dessa validação. A primeira execução pode precisar baixar a imagem.
+
+### Roteiro manual de demonstração
+
+Para observar as saídas no terminal, inicie o broker normal e prepare as
+assinaturas. Em uma instalação nova, sem avisos pendentes nem consumidores
+ativos, publique um aviso de cada tópico e consuma nesta ordem:
+
+```powershell
+docker compose up -d --wait --wait-timeout 120
+.\.venv\Scripts\python.exe preparar.py
+.\.venv\Scripts\python.exe produtor.py --produtor professor1 --topico avisos.sd --mensagem "Demonstração: aula de SD às 19h"
+.\.venv\Scripts\python.exe produtor.py --produtor professor2 --topico avisos.pdm --mensagem "Demonstração: exercício de PDM disponível"
+.\.venv\Scripts\python.exe consumidor.py --nome A --limite 1
+.\.venv\Scripts\python.exe consumidor.py --nome B --limite 1
+.\.venv\Scripts\python.exe consumidor.py --nome C --limite 2
+```
+
+A deve exibir somente SD, B somente PDM e C os dois. Compare os IDs com os
+anunciados pelos produtores. Os três consumidores encerram após enviar os
+ACKs correspondentes. Em filas já utilizadas, avisos anteriores também serão
+consumidos e contam para o limite.
+
+| Cenário | Como conferir | Resultado esperado |
+| --- | --- | --- |
+| Falha antes do ACK | Publicar outro SD e seguir a seção de reentrega | Código `3`; na segunda execução, mesmo ID e `Reentrega: True` |
+| Reconexão | Manter A ativo e seguir a seção de parada e retorno | Nova mensagem de espera e consumo após o retorno |
+| Persistência | Publicar sem consumidores, executar `docker compose down` e depois `up -d --wait`; consumir | Mesmos IDs disponíveis após recriação; preservar o volume |
+| Ausência de rota | Executar a suíte de integração, que usa exchange própria sem bindings | `UnroutableError`, sem anunciar sucesso da publicação |
+
+### Resultados e limites
+
+Validação completa executada em 11/12/2026 no Windows/PowerShell, com Python
+3.14.3, Pika 1.3.2, Docker Compose v5.7.1 e RabbitMQ 4.4.1 em container Linux:
+
+| Grupo | Resultado observado |
+| --- | --- |
+| Testes locais sem broker | 49 aprovados |
+| Integração AMQP | 5 aprovados |
+| Persistência e reconexão com interrupção real | 2 aprovados |
+| Encerramento da validação | Código `0`; container, rede e volume temporários removidos |
+
+O total foi de 56 testes aprovados. A compatibilidade de execução com Python
+3.10 continua sem validação específica.
+
+Os testes verificam uma instância de RabbitMQ, com armazenamento local em
+volume Docker. A recriação e a parada são controladas; não simulam corrupção
+de disco, perda do volume, queda de energia ou tolerância à perda do host.
+As duplicatas possíveis em reenvios e reentregas continuam fazendo parte do
+comportamento descrito na arquitetura.
 
 ## Referências
 

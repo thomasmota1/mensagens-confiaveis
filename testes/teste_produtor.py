@@ -143,6 +143,38 @@ class TesteProdutor(unittest.TestCase):
         self.assertEqual(conectar.call_count, 3)
         self.assertEqual(esperar.call_args_list, [call(1), call(1)])
 
+    def test_perda_de_tcp_na_negociacao_respeita_tentativas_e_codigo_de_saida(self):
+        for recupera in (True, False):
+            with self.subTest(recupera=recupera):
+                falha = pika.exceptions.IncompatibleProtocolError(
+                    repr(pika.exceptions.StreamLostError("Transport indicated EOF"))
+                )
+                conexao = Mock(is_open=True)
+                aviso = produtor.criar_mensagem("avisos.sd", "Aviso", "professor1")
+                with (
+                    patch("conexao.pika.BlockingConnection", side_effect=[
+                        falha, conexao if recupera else falha,
+                    ]) as conectar,
+                    patch("produtor.criar_mensagem", return_value=aviso) as criar,
+                    patch("produtor.time.sleep") as esperar,
+                ):
+                    codigo, saida, erros = self.executar(
+                        ["--topico", "avisos.sd", "--mensagem", "Aviso", "--tentativas", "2"]
+                    )
+                self.assertEqual(codigo, 0 if recupera else 1)
+                self.assertEqual(conectar.call_count, 2)
+                criar.assert_called_once()
+                esperar.assert_called_once_with(1)
+                self.assertIn("Nova tentativa", erros)
+                self.assertNotIn("Configuração inválida", erros)
+                if recupera:
+                    envio = conexao.channel.return_value.basic_publish.call_args.kwargs
+                    self.assertEqual(json.loads(envio["body"]), aviso)
+                    self.assertIn(aviso["id"], saida)
+                    conexao.close.assert_called_once()
+                else:
+                    self.assertEqual(saida, "")
+
     def test_reenvia_mesmo_aviso_depois_de_falha_temporaria(self):
         falhas = (pika.exceptions.StreamLostError(), pika.exceptions.NackError([]),
                   pika.exceptions.ConnectionClosedByBroker(320, "CONNECTION_FORCED"))

@@ -22,7 +22,16 @@ def criar_parametros():
 
 @contextmanager
 def abrir_conexao():
-    conexao = pika.BlockingConnection(criar_parametros())
+    try:
+        conexao = pika.BlockingConnection(criar_parametros())
+    except pika.exceptions.IncompatibleProtocolError as erro:
+        # Pika 1.3.2 representa a perda de TCP antes do Connection.Start como
+        # IncompatibleProtocolError(repr(StreamLostError(...))). Recuperar
+        # somente esse caso; incompatibilidade real continua sendo propagada.
+        if (len(erro.args) == 1 and isinstance(erro.args[0], str)
+                and erro.args[0].startswith("StreamLostError:")):
+            raise pika.exceptions.StreamLostError(*erro.args) from erro
+        raise
     try:
         yield conexao
     finally:

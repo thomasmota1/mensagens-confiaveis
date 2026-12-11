@@ -303,6 +303,36 @@ class TesteConsumidor(unittest.TestCase):
         criar.assert_called_once()
         esperar.assert_not_called()
 
+    def test_reconecta_apos_perda_de_tcp_durante_a_negociacao(self):
+        falha = pika.exceptions.IncompatibleProtocolError(
+            repr(pika.exceptions.StreamLostError("Transport indicated EOF"))
+        )
+        self.canal.start_consuming.side_effect = self.entregar
+        with (
+            patch("conexao.pika.BlockingConnection", side_effect=[falha, self.conexao]) as criar,
+            patch("consumidor.time.sleep") as esperar,
+        ):
+            codigo, saida, erros = self.executar(["--nome", "A", "--limite", "1"])
+        self.assertEqual(codigo, 0)
+        self.assertEqual(criar.call_count, 2)
+        esperar.assert_called_once_with(1)
+        self.canal.basic_ack.assert_called_once_with(delivery_tag=43)
+        self.assertIn("1 ACK(s)", saida)
+        self.assertIn("Nova tentativa", erros)
+
+    def test_incompatibilidade_real_de_protocolo_encerra_sem_reconectar(self):
+        with (
+            patch("conexao.pika.BlockingConnection", side_effect=(
+                pika.exceptions.IncompatibleProtocolError("versão não suportada")
+            )) as criar,
+            patch("consumidor.time.sleep") as esperar,
+        ):
+            codigo, _, erros = self.executar()
+        self.assertEqual(codigo, 2)
+        self.assertIn("Configuração inválida", erros)
+        criar.assert_called_once()
+        esperar.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
