@@ -1,0 +1,202 @@
+Executando testes locais sem broker...
+.\.venv\Scripts\python.exe : 
+test_incompatibilidade_real_de_protocolo_e_preservada (teste_conexao.TesteA
+bertura.test_incompatibilidade_real_de_protocolo_e_preservada) ... ok
+No linha:1 caractere:1
++ .\.venv\Scripts\python.exe validar.py --com-broker 2>&1 |
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_incompatib...servada) .. 
+   . ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_perda_de_tcp_na_negociacao_e_tratada_como_falha_de_conexao (teste_cone
+xao.TesteAbertura.test_perda_de_tcp_na_negociacao_e_tratada_como_falha_de_c
+onexao) ... ok
+test_fecha_apos_uso_normal 
+(teste_conexao.TesteFechamento.test_fecha_apos_uso_normal) ... ok
+test_fecha_e_preserva_erro_do_bloco 
+(teste_conexao.TesteFechamento.test_fecha_e_preserva_erro_do_bloco) ... ok
+test_nao_fecha_novamente_uma_conexao_encerrada (teste_conexao.TesteFechamen
+to.test_nao_fecha_novamente_uma_conexao_encerrada) ... ok
+test_porta_nao_numerica_e_erro_de_configuracao (teste_conexao.TesteParametr
+os.test_porta_nao_numerica_e_erro_de_configuracao) ... ok
+test_valores_padrao_do_cliente 
+(teste_conexao.TesteParametros.test_valores_padrao_do_cliente) ... ok
+test_variaveis_substituem_os_valores_padrao (teste_conexao.TesteParametros.
+test_variaveis_substituem_os_valores_padrao) ... ok
+test_autenticacao_ou_acesso_recusado_retorna_2 (teste_consumidor.TesteConsu
+midor.test_autenticacao_ou_acesso_recusado_retorna_2) ... ok
+test_configuracao_invalida_retorna_2_sem_conectar (teste_consumidor.TesteCo
+nsumidor.test_configuracao_invalida_retorna_2_sem_conectar) ... ok
+test_ctrl_c_fecha_conexao_e_encerra_normalmente (teste_consumidor.TesteCons
+umidor.test_ctrl_c_fecha_conexao_e_encerra_normalmente) ... ok
+test_exibe_antes_do_ack_no_canal_e_tag_da_entrega (teste_consumidor.TesteCo
+nsumidor.test_exibe_antes_do_ack_no_canal_e_tag_da_entrega) ... ok
+test_falha_ao_exibir_encerra_sem_ack 
+(teste_consumidor.TesteConsumidor.test_falha_ao_exibir_encerra_sem_ack) 
+... ok
+test_falha_controlada_exibe_e_encerra_sem_ack (teste_consumidor.TesteConsum
+idor.test_falha_controlada_exibe_e_encerra_sem_ack) ... ok
+test_falha_no_ack_tenta_reconectar 
+(teste_consumidor.TesteConsumidor.test_falha_no_ack_tenta_reconectar) ... 
+ok
+test_falhas_temporarias_tentam_reconectar (teste_consumidor.TesteConsumidor
+.test_falhas_temporarias_tentam_reconectar) ... ok
+test_fila_inexistente_ou_sem_permissao_retorna_2 (teste_consumidor.TesteCon
+sumidor.test_fila_inexistente_ou_sem_permissao_retorna_2) ... ok
+test_incompatibilidade_real_de_protocolo_encerra_sem_reconectar (teste_cons
+umidor.TesteConsumidor.test_incompatibilidade_real_de_protocolo_encerra_sem
+_reconectar) ... ok
+test_limite_encerra_apos_os_acks_e_zero_continua (teste_consumidor.TesteCon
+sumidor.test_limite_encerra_apos_os_acks_e_zero_continua) ... ok
+test_mensagem_invalida_encerra_sem_exibir_ou_enviar_ack (teste_consumidor.T
+esteConsumidor.test_mensagem_invalida_encerra_sem_exibir_ou_enviar_ack) 
+... ok
+test_reconecta_apos_perda_de_tcp_durante_a_negociacao (teste_consumidor.Tes
+teConsumidor.test_reconecta_apos_perda_de_tcp_durante_a_negociacao) ... ok
+test_reconexao_preserva_contagem_total_do_limite (teste_consumidor.TesteCon
+sumidor.test_reconexao_preserva_contagem_total_do_limite) ... ok
+test_recusa_de_conexao_nao_tenta_reconectar (teste_consumidor.TesteConsumid
+or.test_recusa_de_conexao_nao_tenta_reconectar) ... ok
+test_rejeita_argumentos_invalidos_antes_de_conectar (teste_consumidor.Teste
+Consumidor.test_rejeita_argumentos_invalidos_antes_de_conectar) ... ok
+test_seleciona_fila_da_assinatura_com_ack_manual_e_prefetch (teste_consumid
+or.TesteConsumidor.test_seleciona_fila_da_assinatura_com_ack_manual_e_prefe
+tch) ... ok
+test_aceita_json_do_produtor_preservando_o_conteudo (teste_consumidor.Teste
+Validacao.test_aceita_json_do_produtor_preservando_o_conteudo) ... ok
+test_rejeita_campos_ausentes_vazios_ou_com_tipo_incorreto (teste_consumidor
+.TesteValidacao.test_rejeita_campos_ausentes_vazios_ou_com_tipo_incorreto) 
+... ok
+test_rejeita_corpo_invalido_ou_json_que_nao_e_objeto (teste_consumidor.Test
+eValidacao.test_rejeita_corpo_invalido_ou_json_que_nao_e_objeto) ... ok
+test_rejeita_id_ou_topico_divergente_dos_metadados (teste_consumidor.TesteV
+alidacao.test_rejeita_id_ou_topico_divergente_dos_metadados) ... ok
+test_cria_avisos_com_ids_distintos_conteudo_preservado_e_data_utc (teste_pr
+odutor.TesteMensagem.test_cria_avisos_com_ids_distintos_conteudo_preservado
+_e_data_utc) ... ok
+test_autenticacao_ou_acesso_recusado_retorna_2_sem_repetir (teste_produtor.
+TesteProdutor.test_autenticacao_ou_acesso_recusado_retorna_2_sem_repetir) 
+... ok
+test_broker_indisponivel_retorna_1_sem_anunciar_envio (teste_produtor.Teste
+Produtor.test_broker_indisponivel_retorna_1_sem_anunciar_envio) ... ok
+test_configuracao_invalida_retorna_2_sem_tentar_conectar (teste_produtor.Te
+steProdutor.test_configuracao_invalida_retorna_2_sem_tentar_conectar) ... 
+ok
+test_envia_json_utf8_com_id_topico_e_metadados_coerentes (teste_produtor.Te
+steProdutor.test_envia_json_utf8_com_id_topico_e_metadados_coerentes) ... 
+ok
+test_falha_no_canal_envio_ou_fechamento_nao_anuncia_envio (teste_produtor.T
+esteProdutor.test_falha_no_canal_envio_ou_fechamento_nao_anuncia_envio) 
+... ok
+test_interrupcao_durante_a_espera_retorna_130 (teste_produtor.TesteProdutor
+.test_interrupcao_durante_a_espera_retorna_130) ... ok
+test_interrupcao_fecha_conexao_e_retorna_130 (teste_produtor.TesteProdutor.
+test_interrupcao_fecha_conexao_e_retorna_130) ... ok
+test_perda_de_tcp_na_negociacao_respeita_tentativas_e_codigo_de_saida (test
+e_produtor.TesteProdutor.test_perda_de_tcp_na_negociacao_respeita_tentativa
+s_e_codigo_de_saida) ... ok
+test_publicacao_sem_rota_retorna_2_sem_repetir (teste_produtor.TesteProduto
+r.test_publicacao_sem_rota_retorna_2_sem_repetir) ... ok
+test_recusa_do_broker_fecha_conexao_e_retorna_2 (teste_produtor.TesteProdut
+or.test_recusa_do_broker_fecha_conexao_e_retorna_2) ... ok
+test_reenvia_mesmo_aviso_depois_de_falha_temporaria (teste_produtor.TestePr
+odutor.test_reenvia_mesmo_aviso_depois_de_falha_temporaria) ... ok
+test_rejeita_argumentos_invalidos_antes_de_abrir_conexao (teste_produtor.Te
+steProdutor.test_rejeita_argumentos_invalidos_antes_de_abrir_conexao) ... 
+ok
+test_declara_exchange_filas_duraveis_e_filtros_de_cada_assinatura (teste_to
+pologia.TesteDeclaracao.test_declara_exchange_filas_duraveis_e_filtros_de_c
+ada_assinatura) ... ok
+test_interrompe_e_propaga_erro_se_um_binding_falhar (teste_topologia.TesteD
+eclaracao.test_interrompe_e_propaga_erro_se_um_binding_falhar) ... ok
+test_autenticacao_ou_acesso_recusado_retorna_2 (teste_topologia.TestePrepar
+acao.test_autenticacao_ou_acesso_recusado_retorna_2) ... ok
+test_configuracao_invalida_retorna_2_sem_anunciar_sucesso (teste_topologia.
+TestePreparacao.test_configuracao_invalida_retorna_2_sem_anunciar_sucesso) 
+... ok
+test_falha_amqp_retorna_1_sem_anunciar_sucesso (teste_topologia.TestePrepar
+acao.test_falha_amqp_retorna_1_sem_anunciar_sucesso) ... ok
+test_prepara_assinaturas_e_fecha_conexao_antes_de_anunciar_sucesso (teste_t
+opologia.TestePreparacao.test_prepara_assinaturas_e_fecha_conexao_antes_de_
+anunciar_sucesso) ... ok
+test_recusa_de_permissao_ou_topologia_fecha_conexao_e_retorna_2 (teste_topo
+logia.TestePreparacao.test_recusa_de_permissao_ou_topologia_fecha_conexao_e
+_retorna_2) ... ok
+
+----------------------------------------------------------------------
+Ran 49 tests in 0.502s
+
+OK
+Broker isolado: mensagens-confiaveis-testes-58dc15e551d5
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Creating 
+ Volume mensagens-confiaveis-testes-58dc15e551d5_rabbitmq_dados Creating 
+ Volume mensagens-confiaveis-testes-58dc15e551d5_rabbitmq_dados Created 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Created 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Creating 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Created 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Starting 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Started 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Waiting 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Healthy 
+Executando testes de integraþÒo...
+test_consumidores_recebem_os_topicos_corretos_e_enviam_ack (integracao_cons
+umidor.IntegracaoConsumidor.test_consumidores_recebem_os_topicos_corretos_e
+_enviam_ack) ... ok
+test_falha_antes_do_ack_reentrega_o_mesmo_aviso (integracao_consumidor.Inte
+gracaoConsumidor.test_falha_antes_do_ack_reentrega_o_mesmo_aviso) ... ok
+test_reconecta_apos_falha_injetada_e_retoma_consumo (integracao_consumidor.
+IntegracaoConsumidor.test_reconecta_apos_falha_injetada_e_retoma_consumo) 
+... ok
+test_deteccao_de_publicacao_sem_rota (integracao_produtor.IntegracaoProduto
+r.test_deteccao_de_publicacao_sem_rota) ... ok
+test_json_e_metadados_chegam_somente_as_assinaturas_compativeis (integracao
+_produtor.IntegracaoProdutor.test_json_e_metadados_chegam_somente_as_assina
+turas_compativeis) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 1.555s
+
+OK
+test_mensagens_e_bindings_sobrevivem_a_recriacao_do_container (testes.recup
+eracao_broker.TesteRecuperacao.test_mensagens_e_bindings_sobrevivem_a_recri
+acao_do_container) ...  Container 
+mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Stopping 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Stopped 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Removing 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Removed 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Removing 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Removed 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Creating 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Created 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Creating 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Created 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Starting 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Started 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Waiting 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Healthy 
+ok
+test_processo_consumidor_reconecta_apos_parada_real_do_broker (testes.recup
+eracao_broker.TesteRecuperacao.test_processo_consumidor_reconecta_apos_para
+da_real_do_broker) ...  Container 
+mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Stopping 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Stopped 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Starting 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Started 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Waiting 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Healthy 
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 34.753s
+
+OK
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Stopping 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Stopped 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Removing 
+ Container mensagens-confiaveis-testes-58dc15e551d5-rabbitmq-1 Removed 
+ Volume mensagens-confiaveis-testes-58dc15e551d5_rabbitmq_dados Removing 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Removing 
+ Volume mensagens-confiaveis-testes-58dc15e551d5_rabbitmq_dados Removed 
+ Network mensagens-confiaveis-testes-58dc15e551d5_default Removed 
+ValidaþÒo concluÝda com sucesso.

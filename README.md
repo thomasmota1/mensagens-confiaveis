@@ -5,12 +5,64 @@
 ![RabbitMQ 4.4.1](https://img.shields.io/badge/RabbitMQ-4.4.1-FF6600?logo=rabbitmq&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-Trabalho de Sistemas Distribuídos: um sistema de mensagens com entrega confiável,
-usando uma central de avisos de disciplinas como exemplo.
+Trabalho de Sistemas Distribuídos: uma central de avisos por tópicos com
+confirmação de publicação, ACK manual, reentrega e reconexão.
 
 O produtor aguarda a confirmação do RabbitMQ e os consumidores A, B e C enviam
 ACK manual depois de exibir os avisos. O projeto inclui reconexão, simulação de
 falha antes do ACK e validação automatizada com um broker isolado.
+
+## Execução rápida
+
+Requisitos: Python instalado no Windows, Docker Desktop aberto com containers
+Linux e PowerShell na pasta do projeto. Os comandos abaixo partem de uma
+instalação nova, sem avisos pendentes nas filas.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+docker compose up -d --wait --wait-timeout 120
+.\.venv\Scripts\python.exe preparar.py
+.\.venv\Scripts\python.exe produtor.py --topico avisos.sd --mensagem "Aviso de SD"
+.\.venv\Scripts\python.exe produtor.py --topico avisos.pdm --mensagem "Aviso de PDM"
+.\.venv\Scripts\python.exe consumidor.py --nome A --limite 1
+.\.venv\Scripts\python.exe consumidor.py --nome B --limite 1
+.\.venv\Scripts\python.exe consumidor.py --nome C --limite 2
+```
+
+A recebe SD, B recebe PDM e C recebe os dois avisos. Compare os IDs impressos
+pelos produtores com os IDs exibidos pelos consumidores. Os comandos de consumo
+são executados um após o outro para facilitar a conferência; também podem ser
+iniciados em janelas separadas. Se as filas já tiverem mensagens, os limites
+podem ser atingidos por avisos anteriores. O [roteiro manual](#roteiro-manual-de-demonstração)
+e as seções abaixo explicam os demais cenários.
+
+Para executar a validação completa em um **broker de teste isolado**, com o
+Docker Desktop aberto:
+
+```powershell
+.\.venv\Scripts\python.exe validar.py --com-broker
+$LASTEXITCODE
+```
+
+O resultado registrado foi **56 testes aprovados**: 49 locais, cinco de
+integração e dois de recuperação. A validação cria e remove seus próprios
+recursos Docker; a [saída integral](docs/evidencias/validacao-completa.txt)
+permite conferir os casos executados. Depois de usar o broker normal, rode
+`docker compose stop rabbitmq` para interrompê-lo sem remover o volume.
+
+## Evidências para avaliação
+
+| Requisito observado | Registro | O que conferir |
+| --- | --- | --- |
+| Broker e topologia | [Preparação e estado do RabbitMQ](docs/imagens/01_broker_topologia.png) | Exchange `topic`, filas A, B e C e broker saudável |
+| Múltiplos clientes e tópicos | [Roteamento para A, B e C](docs/imagens/02_roteamento.png) | Mesmo ID de SD em A e C; mesmo ID de PDM em B e C |
+| ACK e reentrega | [Falha antes do ACK](docs/imagens/03_reentrega_apos_falha.png) | Mesmo ID reaparece com `Reentrega: True` |
+| Desconexão do broker | [Parada e tentativas de reconexão](docs/imagens/04_desconexao_e_tentativas.png) e [retomada](docs/imagens/05_recuperacao.png) | Produtor e consumidor prosseguem após o retorno do serviço |
+| Testes automatizados | [49 locais e cinco de integração](docs/imagens/06_testes_locais_integracao.png), [dois de recuperação](docs/imagens/07_testes_recuperacao.png) e [encerramento](docs/imagens/08_validacao_recuperacao.png) | Três grupos com `OK` e código final `0` |
+
+As capturas são da execução dos autores. A [leitura comentada dos registros](#registros-da-execução)
+explica o que cada imagem demonstra e os limites de cada evidência.
 
 ## Objetivo e exemplo de uso
 
@@ -40,6 +92,29 @@ independentes precisam de filas diferentes.
 O produtor envia os avisos à exchange `topic`, que os encaminha às filas das
 assinaturas. A exchange e as filas são duráveis, as mensagens são marcadas como
 persistentes e o volume do RabbitMQ guarda os dados do broker.
+
+O esquema abaixo apresenta o encaminhamento implementado em `topologia.py`.
+As setas representam publicação e entrega; cada consumidor confirma apenas
+o atendimento da sua própria fila.
+
+```mermaid
+flowchart TD
+    P["Produtores Python"] -->|"avisos.sd ou avisos.pdm"| X
+    subgraph R["RabbitMQ: topologia durável"]
+        X["Exchange topic<br/>mensagens-confiaveis.avisos"]
+        X -->|"avisos.sd"| QA["Fila da assinatura A"]
+        X -->|"avisos.pdm"| QB["Fila da assinatura B"]
+        X -->|"avisos.*"| QC["Fila da assinatura C"]
+    end
+    QA --> A["Consumidor A<br/>SD"]
+    QB --> B["Consumidor B<br/>PDM"]
+    QC --> C["Consumidor C<br/>SD e PDM"]
+```
+
+Um aviso de SD gera entregas independentes em A e C; um aviso de PDM, em B e C.
+O ACK de uma assinatura não conclui a entrega das demais. O *publisher confirm*
+é o retorno do broker ao produtor e não depende de todos os consumidores já
+terem exibido o aviso. Fonte do esquema: implementação do projeto.
 
 Cada consumidor valida o aviso e o processa ao exibi-lo no terminal. O
 consumidor envia o ACK manual ao broker depois de concluir a exibição.
@@ -465,8 +540,11 @@ fechar a conexão; a mensagem deve ser investigada antes de reiniciar o consumo.
 
 ### Demonstrar reentrega após a exibição
 
-Use apenas uma instância da assinatura A neste cenário. Prepare as assinaturas
-com `preparar.py` e publique um aviso de SD. Inicie A com a falha controlada.
+Encerre com `Ctrl+C` as instâncias anteriores da assinatura A e aguarde o
+retorno do prompt antes de publicar. Caso outra instância continue consumindo
+a fila A, ela poderá receber e confirmar o aviso antes da falha simulada.
+Prepare as assinaturas com `preparar.py`, publique um aviso de SD e inicie
+apenas uma instância de A com a falha controlada.
 
 ```powershell
 .\.venv\Scripts\python.exe consumidor.py --nome A --falhar-antes-ack
@@ -481,7 +559,8 @@ novamente com a opção de consumo normal.
 ```
 
 O mesmo ID aparece novamente com `Reentrega: True`. Depois da exibição, o
-consumidor envia o ACK e encerra. Cada exibição conta como processamento,
+consumidor envia o ACK e encerra. Consulte `$LASTEXITCODE` após o retorno do
+prompt para conferir o código `0`. Cada exibição conta como processamento,
 portanto esse cenário produz um processamento duplicado.
 
 ### Demonstrar reconexão
@@ -604,6 +683,133 @@ volume Docker. A recriação e a parada são controladas; não simulam corrupç�
 de disco, perda do volume, queda de energia ou tolerância à perda do host.
 As duplicatas possíveis em reenvios e reentregas continuam fazendo parte do
 comportamento descrito na arquitetura.
+
+## Registros da execução
+
+As capturas abaixo foram registradas na demonstração de 11/12/2026. Cada
+imagem conserva as saídas originais e pode ser aberta em tamanho completo
+clicando nela. Os títulos dos terminais identificam o papel de cada janela.
+
+<details>
+<summary>Preparação: broker saudável e assinaturas cadastradas</summary>
+
+Antes das publicações, o serviço RabbitMQ foi iniciado e `preparar.py`
+declarou a exchange, as três filas e seus filtros de tópico. O registro reúne
+a saída da preparação e o estado do container.
+
+[![Broker saudável e topologia preparada](docs/imagens/01_broker_topologia.png)](docs/imagens/01_broker_topologia.png)
+
+O estado `Healthy` indica que o serviço passou no healthcheck do Compose; a
+saída de `preparar.py` identifica os filtros de A, B e C. O healthcheck sozinho
+não demonstra entrega de mensagens, verificada nos registros seguintes.
+Fonte: execução pelos autores.
+
+</details>
+
+<details>
+<summary>Roteamento: SD chega a A e C; PDM chega a B e C</summary>
+
+Foram publicados dois avisos, com produtores lógicos `professor1` e
+`professor2`, enquanto A, B e C aguardavam mensagens. A captura permite
+comparar os IDs das publicações com os recebidos em cada assinatura.
+
+[![Publicações e recebimento seletivo pelos consumidores A, B e C](docs/imagens/02_roteamento.png)](docs/imagens/02_roteamento.png)
+
+O aviso de SD, com ID iniciado por `d1d233e4`, aparece em A e C. O de PDM,
+iniciado por `7f5c213f`, aparece em B e C. São entregas independentes do mesmo
+aviso em filas diferentes, conforme os bindings. Fonte: execução pelos autores.
+
+</details>
+
+<details>
+<summary>Reentrega: falha antes do ACK e recuperação do mesmo aviso</summary>
+
+O teste acompanha o aviso de ID iniciado por `376fe42b`. A primeira execução
+de A exibe o conteúdo e encerra antes do ACK; a seguinte consome uma entrega
+com `--limite 1`.
+
+[![Falha anterior ao ACK, código 3, reentrega e encerramento com código zero](docs/imagens/03_reentrega_apos_falha.png)](docs/imagens/03_reentrega_apos_falha.png)
+
+O código `3` marca a falha controlada. Na nova execução, o mesmo ID aparece
+com `Reentrega: True`, seguido de um ACK enviado e retorno `0`. A repetição
+decorre da entrega que ficou sem confirmação. Fonte: execução pelos autores.
+
+</details>
+
+<details>
+<summary>Indisponibilidade: parada do broker e novas tentativas</summary>
+
+O broker foi parado enquanto A aguardava avisos. Durante a interrupção, A
+registrou falhas AMQP e continuou tentando se conectar. Um produtor executado
+com `--tentativas 600` também repetiu a tentativa de publicação.
+
+[![Broker parado, consumidor em reconexão e produtor repetindo o envio](docs/imagens/04_desconexao_e_tentativas.png)](docs/imagens/04_desconexao_e_tentativas.png)
+
+Esse registro mostra a reação à indisponibilidade. O sucesso do envio e do
+consumo só aparece na captura seguinte, após o retorno do broker. Fonte:
+execução pelos autores.
+
+</details>
+
+<details>
+<summary>Retomada: publicação e consumo após a interrupção do RabbitMQ</summary>
+
+Neste registro, A permaneceu ativo enquanto o broker estava parado. A janela
+B passou a executar um produtor com `--tentativas 600` durante a interrupção.
+Após o reinício do serviço, a captura registra a conclusão do envio e do
+consumo. Essa sequência também testa o produtor durante a parada, além do
+roteiro simples de reconexão apresentado acima.
+
+[![Retorno do broker, confirmação da publicação e recebimento com ACK](docs/imagens/05_recuperacao.png)](docs/imagens/05_recuperacao.png)
+
+O ID iniciado por `adb3f100` é preservado nas tentativas e aparece no aviso
+recebido por A. O valor `Reentrega: False` indica a primeira entrega dessa
+publicação pelo broker; não é o cenário de falta de ACK anterior. A janela C
+já estava encerrada e conserva saídas antigas. Fonte: execução pelos autores.
+
+</details>
+
+<details>
+<summary>Validação automatizada: 49 testes locais e cinco de integração</summary>
+
+O comando `validar.py --com-broker` executou primeiro os testes locais e depois
+criou um broker isolado para os testes de integração. A captura reúne o fim da
+primeira etapa e os resultados da segunda.
+
+[![Quarenta e nove testes locais e cinco testes de integração aprovados](docs/imagens/06_testes_locais_integracao.png)](docs/imagens/06_testes_locais_integracao.png)
+
+Os dois grupos terminam com `OK`. Os testes locais verificam regras do código;
+os de integração exercitam publicação e consumo com RabbitMQ. Fonte: execução
+pelos autores.
+
+</details>
+
+<details>
+<summary>Validação automatizada: recuperação e encerramento</summary>
+
+A etapa final recriou o broker mantendo o volume e também parou um broker real
+enquanto um processo consumidor estava ativo. As capturas mostram os dois
+cenários de recuperação e o término do comando de validação.
+
+[![Testes de persistência e reconexão após parada do broker](docs/imagens/07_testes_recuperacao.png)](docs/imagens/07_testes_recuperacao.png)
+
+Os dois testes de recuperação terminam com `OK`. O registro seguinte mostra a
+limpeza dos recursos do broker isolado e o código de saída final.
+
+[![Encerramento da validação completa e código de saída zero](docs/imagens/08_validacao_recuperacao.png)](docs/imagens/08_validacao_recuperacao.png)
+
+O código `0` indica que a validação completa terminou com sucesso naquela
+execução. Esses testes cobrem a recriação controlada com o mesmo volume e a
+retomada após parada do serviço; não simulam perda do volume ou do host.
+Fonte: execução pelos autores.
+
+</details>
+
+O [log integral da validação](docs/evidencias/validacao-completa.txt) documenta
+os 49 testes locais, os cinco de integração e os dois de recuperação,
+totalizando 56 aprovados. Os tempos registrados são 0,502 s, 1,555 s e
+34,753 s, respectivamente; não incluem todo o tempo de inicialização e limpeza
+dos recursos Docker.
 
 ## Referências
 
